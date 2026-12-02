@@ -14,6 +14,9 @@
 # when both sides diverged, and does nothing when they already match.
 set -euo pipefail
 
+# Never wait for interactive credentials in CI.
+export GIT_TERMINAL_PROMPT=0
+
 GITHUB_REPO="${GITHUB_REPO:-BENDER35/video-downloader}"
 GITLAB_REPO="${GITLAB_REPO:-BENDER_5000/video-downloader}"
 BRANCH="${BRANCH:-main}"

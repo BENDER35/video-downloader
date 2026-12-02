@@ -20,6 +20,8 @@ git -C "$TMP/seed" remote add gh "$TMP/gh.git"
 git -C "$TMP/seed" remote add gl "$TMP/gl.git"
 git -C "$TMP/seed" push -q gh main
 git -C "$TMP/seed" push -q gl main
+git -C "$TMP/gh.git" symbolic-ref HEAD refs/heads/main
+git -C "$TMP/gl.git" symbolic-ref HEAD refs/heads/main
 
 git clone -q "$TMP/gh.git" "$TMP/runner"
 git -C "$TMP/runner" config user.name test

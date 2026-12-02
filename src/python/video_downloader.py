@@ -60,7 +60,7 @@ def find_ytdlp() -> list[str] | None:
       3. A ``yt-dlp`` executable on ``PATH``.
     """
     env_path = os.environ.get("YTDLP_PATH", "").strip()
-    if env_path:
+    if env_path and os.path.isfile(env_path):
         return [env_path]
 
     try:  # pragma: no cover - depends on the host environment
