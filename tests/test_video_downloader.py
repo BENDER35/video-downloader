@@ -174,15 +174,14 @@ class TestCli(unittest.TestCase):
         self.assertIn(vd.VERSION, completed.stdout)
 
     def test_doctor(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            completed = subprocess.run(
-                [sys.executable, str(SCRIPT), "doctor", "-o", tmp],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn("writable", completed.stdout)
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(vd, "find_ytdlp", return_value=["yt-dlp"]), \
+             mock.patch.object(vd, "get_ytdlp_version", return_value="test"), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            code = vd.main(["doctor", "-o", tmp])
+            self.assertEqual(code, 0)
+            self.assertIn("writable", output.getvalue())
+            self.assertFalse((Path(tmp) / ".write-test").exists())
 
     def test_missing_ytdlp(self) -> None:
         with mock.patch.object(vd, "find_ytdlp", return_value=None):
