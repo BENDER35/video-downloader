@@ -16,6 +16,8 @@ python-tests:
   rules:
     - if: '$CI_COMMIT_MESSAGE =~ /^chore: mirror merge/'
       when: never
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
 
@@ -27,6 +29,8 @@ dotnet-build:
     - dotnet run --project dotnet/VideoDownloader -- --version
   rules:
     - if: '$CI_COMMIT_MESSAGE =~ /^chore: mirror merge/'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
       when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH'
