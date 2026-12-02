@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -19,6 +21,8 @@ SCRIPT = ROOT / "src" / "python" / "video_downloader.py"
 spec = importlib.util.spec_from_file_location("video_downloader", SCRIPT)
 assert spec and spec.loader
 vd = importlib.util.module_from_spec(spec)
+# Required on Python < 3.13 so dataclasses can resolve the module namespace.
+sys.modules[spec.name] = vd
 spec.loader.exec_module(vd)
 
 
@@ -131,8 +135,9 @@ class TestSearch(unittest.TestCase):
         opts = vd.CommonOptions(output_dir=Path("/tmp/out"))
         with mock.patch.object(vd, "find_ytdlp", return_value=["yt-dlp"]), \
              mock.patch.object(vd, "_search_entries", return_value=entries), \
-             mock.patch.object(vd, "cmd_download", return_value=0) as download:
-            code = vd.cmd_search(["yt-dlp"], opts, "query", 5, "2", False, True)
+             mock.patch.object(vd, "cmd_download", return_value=0) as download, \
+             contextlib.redirect_stdout(io.StringIO()):
+            code = vd.cmd_search(["yt-dlp"], opts, "query", 5, "2", False, False)
         self.assertEqual(code, 0)
         download.assert_called_once()
         self.assertEqual(download.call_args.args[2], ["https://youtu.be/b"])
@@ -140,8 +145,9 @@ class TestSearch(unittest.TestCase):
     def test_search_out_of_range(self) -> None:
         entries = [{"title": "A", "url": "https://youtu.be/a"}]
         opts = vd.CommonOptions(output_dir=Path("/tmp/out"))
-        with mock.patch.object(vd, "_search_entries", return_value=entries):
-            code = vd.cmd_search(["yt-dlp"], opts, "query", 5, "3", False, True)
+        with mock.patch.object(vd, "_search_entries", return_value=entries), \
+             contextlib.redirect_stdout(io.StringIO()):
+            code = vd.cmd_search(["yt-dlp"], opts, "query", 5, "3", False, False)
         self.assertEqual(code, 2)
 
 
