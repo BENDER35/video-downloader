@@ -1,0 +1,68 @@
+VIDEO DOWNLOADER — WINDOWS PACKAGE / PAQUETE DE WINDOWS
+========================================================
+
+CONTENTS / CONTENIDO
+--------------------
+  VideoDownloader.exe   Self-contained console application / aplicación de consola
+  yt-dlp.exe            Download engine / motor de descarga
+  README-WINDOWS.txt    This file / este archivo
+
+QUICK START / INICIO RÁPIDO
+---------------------------
+1. Open PowerShell in this folder.
+   Abre PowerShell en esta carpeta.
+
+2. Check the installation:
+   Comprueba la instalación:
+
+     .\VideoDownloader.exe doctor
+
+3. Search for videos:
+   Busca vídeos:
+
+     .\VideoDownloader.exe search "creative commons nature" -n 5
+
+4. Download the first result:
+   Descarga el primer resultado:
+
+     .\VideoDownloader.exe search "creative commons nature" --download 1
+
+5. Download a URL at 1080p:
+   Descarga una URL a 1080p:
+
+     .\VideoDownloader.exe download "https://example.com/video" -q 1080
+
+DEFAULT OUTPUT / SALIDA POR DEFECTO
+-----------------------------------
+  .\downloads
+
+Change it with -o / Cámbiala con -o:
+
+  .\VideoDownloader.exe download "URL" -o C:\Videos
+
+IF yt-dlp.exe IS MISSING / SI FALTA yt-dlp.exe
+----------------------------------------------
+  .\VideoDownloader.exe doctor --install-ytdlp
+
+Help / Ayuda:
+
+  .\VideoDownloader.exe --help
+
+REQUIREMENTS / REQUISITOS
+-------------------------
+  - Windows 10 or newer (64-bit) / Windows 10 o superior (64 bits)
+  - Internet connection / conexión a internet
+  - ffmpeg (optional, recommended) / ffmpeg (opcional, recomendado)
+      winget install Gyan.FFmpeg
+
+LEGAL NOTICE / AVISO LEGAL
+--------------------------
+Use this tool only for content you own or have permission to download.
+Respect copyright and each site's terms of service.
+
+Usa esta herramienta solo con contenido propio o para el que tengas permiso de
+descarga. Respeta los derechos de autor y los términos de servicio de cada sitio.
+
+More documentation / más documentación:
+  https://github.com/BENDER35/video-downloader
+  https://gitlab.com/BENDER_5000/video-downloader
