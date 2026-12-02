@@ -83,6 +83,11 @@ Options:
 | `BRANCH` | `main` | Branch to mirror |
 | `MAX_ATTEMPTS` | `3` | Retry count |
 | `GITHUB_URL` / `GITLAB_URL` | derived from tokens | Override remote URLs (used by tests) |
+| `ALLOW_DIRTY` | `0` | Set to `1` to allow running with uncommitted changes |
+
+> **Warning:** the script checks out and resets the local branch to the newest
+> mirrored commit. It refuses to run if the working tree has uncommitted
+> changes, unless `ALLOW_DIRTY=1` is set. In CI the checkout is always clean.
 
 ## Verify the mirror locally
 

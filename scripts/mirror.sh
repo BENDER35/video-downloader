@@ -24,6 +24,11 @@ MAX_ATTEMPTS="${MAX_ATTEMPTS:-3}"
 
 log() { printf '[mirror] %s\n' "$*"; }
 
+if [[ -n "$(git status --porcelain)" && "${ALLOW_DIRTY:-0}" != "1" ]]; then
+  echo "Working tree has uncommitted changes. Commit or stash them, or set ALLOW_DIRTY=1." >&2
+  exit 1
+fi
+
 if [[ -z "${GITHUB_URL:-}" ]]; then
   : "${GITHUB_TOKEN:?GITHUB_TOKEN is required when GITHUB_URL is not set}"
   GITHUB_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPO}.git"
