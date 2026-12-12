@@ -1,109 +1,98 @@
 #!/usr/bin/env bash
-# Bidirectional mirror between GitHub and GitLab.
-#
-# Environment:
-#   GITHUB_REPO   owner/name on GitHub   (default: BENDER35/video-downloader)
-#   GITLAB_REPO   namespace/name on GitLab (default: BENDER_5000/video-downloader)
-#   GITHUB_TOKEN  token with repo access (not needed when GITHUB_URL is set)
-#   GITLAB_TOKEN  token with write_repository access (not needed when GITLAB_URL is set)
-#   GITHUB_URL / GITLAB_URL  override remote URLs (used by the local test)
-#   BRANCH        branch to mirror (default: main)
-#   MAX_ATTEMPTS  retry count (default: 3)
-#
-# The script is idempotent: it fast-forwards when one side is ahead, merges
-# when both sides diverged, and does nothing when they already match.
+# Espejo seguro GitHub <-> GitLab (bidireccional, sin --force).
+# Uso:
+#   GITLAB_TOKEN=xxx bash scripts/mirror.sh --to gitlab [--verify]
+#   GH_TOKEN=xxx     bash scripts/mirror.sh --to github [--verify]
+# Acepta tambien GITLAB_MIRROR_TOKEN / GL_TOKEN y GITHUB_TOKEN / GH_PAT.
+# Si una referencia divergio, se niega a sobrescribirla y avisa.
+# Los commits con [mirror-skip] no se replican.
 set -euo pipefail
+if ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"; then cd "$ROOT"; fi
 
-# Never wait for interactive credentials in CI.
-export GIT_TERMINAL_PROMPT=0
-
-GITHUB_REPO="${GITHUB_REPO:-BENDER35/video-downloader}"
-GITLAB_REPO="${GITLAB_REPO:-BENDER_5000/video-downloader}"
-BRANCH="${BRANCH:-main}"
-MAX_ATTEMPTS="${MAX_ATTEMPTS:-3}"
-
-log() { printf '[mirror] %s\n' "$*"; }
-
-if [[ -n "$(git status --porcelain)" && "${ALLOW_DIRTY:-0}" != "1" ]]; then
-  echo "Working tree has uncommitted changes. Commit or stash them, or set ALLOW_DIRTY=1." >&2
-  exit 1
-fi
-
-if [[ -z "${GITHUB_URL:-}" ]]; then
-  : "${GITHUB_TOKEN:?GITHUB_TOKEN is required when GITHUB_URL is not set}"
-  GITHUB_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPO}.git"
-fi
-if [[ -z "${GITLAB_URL:-}" ]]; then
-  : "${GITLAB_TOKEN:?GITLAB_TOKEN is required when GITLAB_URL is not set}"
-  GITLAB_URL="https://oauth2:${GITLAB_TOKEN}@gitlab.com/${GITLAB_REPO}.git"
-fi
-
-git config user.name "mirror-bot"
-git config user.email "mirror-bot@users.noreply.github.com"
-
-git remote remove gh >/dev/null 2>&1 || true
-git remote remove gl >/dev/null 2>&1 || true
-git remote add gh "$GITHUB_URL"
-git remote add gl "$GITLAB_URL"
-
-fetch_branch() {
-  git fetch --prune "$1" "+refs/heads/${BRANCH}:refs/remotes/$1/${BRANCH}" 2>/dev/null
+TARGET=""; VERIFY=0
+usage(){ cat <<'EOF'
+Uso: mirror.sh --to github|gitlab [--verify] [--help]
+  --to github   Empuja desde el repositorio actual hacia GitHub (GH_TOKEN).
+  --to gitlab   Empuja desde el repositorio actual hacia GitLab (GITLAB_TOKEN).
+  --verify      Solo compara SHA de ramas/etiquetas; no escribe nada.
+EOF
 }
+while [[ $# -gt 0 ]]; do case "$1" in
+  --to) TARGET="${2:-}"; shift 2;;
+  --verify) VERIFY=1; shift;;
+  --help|-h) usage; exit 0;;
+  *) echo "[error] opcion desconocida: $1" >&2; usage; exit 2;;
+esac; done
 
-sync_once() {
-  fetch_branch gh || true
-  fetch_branch gl || true
+pick_token(){ local v; for v in "$@"; do if [[ -n "${!v:-}" ]]; then printf '%s' "${!v}"; return 0; fi; done; return 1; }
+repo_name_from_origin(){
+  local url; url="$(git remote get-url origin 2>/dev/null || true)"
+  url="${url%.git}"; url="${url#https://}"; url="${url#http://}"
+  url="${url#*git@github.com[:/]}"; url="${url#*git@gitlab.com[:/]}"
+  url="${url#*@github.com/}"; url="${url#*@gitlab.com/}"
+  printf '%s' "$(basename "$url")"
+}
+case "$TARGET" in
+  gitlab)
+    TOKEN="$(pick_token GITLAB_TOKEN GITLAB_MIRROR_TOKEN GL_TOKEN)" || { echo "[error] Define GITLAB_TOKEN (secreto en GitHub) con write_repository" >&2; exit 1; }
+    NAME="${GITLAB_REPO_NAME:-$(repo_name_from_origin)}"
+    REMOTE_DISPLAY="https://gitlab.com/BENDER_5000/${NAME}.git"
+    REMOTE="https://oauth2:${TOKEN}@gitlab.com/BENDER_5000/${NAME}.git";;
+  github)
+    TOKEN="$(pick_token GH_TOKEN GITHUB_TOKEN GH_PAT)" || { echo "[error] Define GH_TOKEN (variable CI/CD en GitLab) con scope repo" >&2; exit 1; }
+    NAME="${GITHUB_REPO_NAME:-$(repo_name_from_origin)}"
+    REMOTE_DISPLAY="https://github.com/BENDER35/${NAME}.git"
+    REMOTE="https://x-access-token:${TOKEN}@github.com/BENDER35/${NAME}.git";;
+  *) usage; exit 2;;
+esac
+unset TOKEN
+export GIT_TERMINAL_PROMPT=0
+# Credenciales embebidas en la URL destino (funciona en GitHub Actions y GitLab CI;
+# el token queda enmascarado en los logs de ambos). Nunca se imprime $REMOTE, solo $REMOTE_DISPLAY.
+g(){ git -c credential.helper= "$@"; }
+printf '[info] destino: %s\n' "$REMOTE_DISPLAY"
+g fetch --quiet --prune origin '+refs/heads/*:refs/remotes/source/*' '+refs/tags/*:refs/tags/*'
+if ! g fetch --quiet --prune --no-tags "$REMOTE" '+refs/heads/*:refs/remotes/target/*'; then
+  echo "[error] no se pudo leer el destino $REMOTE_DISPLAY (token invalido o sin permiso write_repository)" >&2; exit 1
+fi
+ref_has_marker(){ local msg; msg="$(git log -1 --format=%B "$1" 2>/dev/null || true)"; [[ "$msg" == *'[mirror-skip]'* ]]; }
 
-  if ! git show-ref --verify --quiet "refs/remotes/gh/${BRANCH}"; then
-    log "Branch ${BRANCH} is missing on GitHub; seeding it."
-    git push gh "HEAD:refs/heads/${BRANCH}" || return 1
-    fetch_branch gh || return 1
-  fi
-  if ! git show-ref --verify --quiet "refs/remotes/gl/${BRANCH}"; then
-    log "Branch ${BRANCH} is missing on GitLab; seeding it."
-    git push gl "HEAD:refs/heads/${BRANCH}" || return 1
-    fetch_branch gl || return 1
-  fi
+if [[ $VERIFY -eq 1 ]]; then
+  mismatches=0
+  while IFS= read -r ref; do
+    branch="${ref#refs/remotes/source/}"; src_sha="$(git rev-parse "$ref")"
+    if git show-ref --verify --quiet "refs/remotes/target/$branch"; then
+      dst_sha="$(git rev-parse "refs/remotes/target/$branch")"
+      if [[ "$src_sha" == "$dst_sha" ]]; then printf '[ok]   rama %s (%s)\n' "$branch" "${src_sha:0:8}"
+      else printf '[FAIL] rama %s: origen %s / destino %s\n' "$branch" "${src_sha:0:8}" "${dst_sha:0:8}"; mismatches=$((mismatches+1)); fi
+    else printf '[FAIL] rama %s no existe en el destino\n' "$branch"; mismatches=$((mismatches+1)); fi
+  done < <(git for-each-ref --format='%(refname)' refs/remotes/source/)
+  [[ $mismatches -eq 0 ]] && printf '[ok] espejo sincronizado hacia %s\n' "$TARGET" || { echo "[error] $mismatches referencia(s) desincronizada(s)" >&2; exit 1; }
+  exit 0
+fi
 
-  local gh_sha gl_sha
-  gh_sha="$(git rev-parse "refs/remotes/gh/${BRANCH}")"
-  gl_sha="$(git rev-parse "refs/remotes/gl/${BRANCH}")"
-  log "GitHub ${gh_sha:0:12} | GitLab ${gl_sha:0:12}"
-
-  git checkout -B "$BRANCH" "$gh_sha" >/dev/null 2>&1
-
-  if [[ "$gh_sha" == "$gl_sha" ]]; then
-    log "Already in sync."
-    return 0
-  fi
-
-  if git merge-base --is-ancestor "$gh_sha" "$gl_sha"; then
-    log "GitLab is ahead; fast-forwarding GitHub."
-    git reset --hard "$gl_sha" >/dev/null
-  elif git merge-base --is-ancestor "$gl_sha" "$gh_sha"; then
-    log "GitHub is ahead; fast-forwarding GitLab."
-    git reset --hard "$gh_sha" >/dev/null
-  else
-    log "Diverged histories; merging both sides."
-    if ! git merge --no-edit -m "chore: mirror merge $(date -u +%Y-%m-%dT%H:%M:%SZ)" "$gl_sha" >/dev/null 2>&1; then
-      git merge --abort >/dev/null 2>&1 || true
-      return 1
+status=0
+while IFS= read -r ref; do
+  branch="${ref#refs/remotes/source/}"; src_sha="$(git rev-parse "$ref")"
+  if ref_has_marker "$src_sha"; then printf '[skip] %s contiene [mirror-skip]\n' "$branch"; continue; fi
+  if git show-ref --verify --quiet "refs/remotes/target/$branch"; then
+    dst_sha="$(git rev-parse "refs/remotes/target/$branch")"
+    if [[ "$src_sha" == "$dst_sha" ]]; then printf '[skip] %s ya sincronizada\n' "$branch"; continue; fi
+    if ! git merge-base --is-ancestor "$dst_sha" "$src_sha"; then
+      printf '[error] %s divergio; se rechaza force-push. Resolver manualmente.\n' "$branch" >&2; status=1; continue
     fi
   fi
+  printf '[push] rama %s -> %s\n' "$branch" "$TARGET"
+  g push --quiet "$REMOTE" "$ref:refs/heads/$branch"
+done < <(git for-each-ref --format='%(refname)' refs/remotes/source/)
 
-  git push gh "${BRANCH}:${BRANCH}" || return 1
-  git push gl "${BRANCH}:${BRANCH}" || return 1
-  return 0
-}
+while IFS= read -r ref; do
+  tag="${ref#refs/tags/}"; src_sha="$(git rev-parse "$ref")"
+  dst_sha="$(g ls-remote --tags "$REMOTE" "refs/tags/$tag" | awk '{print $1}' | head -n1 || true)"
+  if [[ "$src_sha" == "$dst_sha" ]]; then printf '[skip] etiqueta %s ya sincronizada\n' "$tag"; continue; fi
+  if [[ -n "$dst_sha" ]]; then printf '[error] la etiqueta %s ya existe con otro SHA; no se sobrescribe.\n' "$tag" >&2; status=1; continue; fi
+  printf '[push] etiqueta %s -> %s\n' "$tag" "$TARGET"; g push --quiet "$REMOTE" "$ref:refs/tags/$tag"
+done < <(git for-each-ref --format='%(refname)' refs/tags/)
 
-for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
-  if sync_once; then
-    log "Mirror complete."
-    exit 0
-  fi
-  log "Attempt ${attempt}/${MAX_ATTEMPTS} failed; retrying in 5s..."
-  sleep 5
-done
-
-log "Mirror failed after ${MAX_ATTEMPTS} attempts."
-exit 1
+[[ $status -eq 0 ]] && printf '[ok] espejo hacia %s actualizado\n' "$TARGET" || echo "[error] el espejo hacia $TARGET termino con incidencias" >&2
+exit $status
